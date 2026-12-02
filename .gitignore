@@ -1,0 +1,4 @@
+build/
+.DS_Store
+helpers/juxu-qwen-asr/.build/
+*.tar.gz

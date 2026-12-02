@@ -1,0 +1,113 @@
+/// Pure Geisha UTF-8 scalar and ASCII string helpers for `juxu_voice`.
+
+use std.vec.{Vec, vecWithCap, vecLen, vecPush, vecGetOr}
+use std.buf.{StringBuf, bufWithCap, bufPushByte, bufPushStr, bufToString}
+
+pub def asciiLower(s: String): String = {
+    let n = strLen(s);
+    let b = bufWithCap(n);
+    let i = cellNew(0);
+    while (cellGet(i) < n) {
+        let ch = strByteAt(s, cellGet(i));
+        bufPushByte(b, if (ch >= 65 && ch <= 90) ch + 32 else ch);
+        cellSet(i, cellGet(i) + 1)
+    };
+    bufToString(b)
+}
+
+pub def replaceSubstrAll(haystack: String, needle: String, replacement: String): String = {
+    let nLen = strLen(needle);
+    let hLen = strLen(haystack);
+    if (nLen == 0 || hLen < nLen) haystack
+    else {
+        let b = bufWithCap(hLen);
+        let i = cellNew(0);
+        while (cellGet(i) < hLen) {
+            let pos = cellGet(i);
+            if (pos + nLen <= hLen && strSlice(haystack, pos, pos + nLen) == needle) {
+                bufPushStr(b, replacement);
+                cellSet(i, pos + nLen)
+            } else {
+                bufPushByte(b, strByteAt(haystack, pos));
+                cellSet(i, pos + 1)
+            }
+        };
+        bufToString(b)
+    }
+}
+
+pub def utf8DecodeAt(s: String, off: Int): (Int, Int) = {
+    let n = strLen(s);
+    if (off >= n) (0, n)
+    else {
+        let b0 = strByteAt(s, off);
+        if (b0 < 0x80) (b0, off + 1)
+        else if ((b0 & 0xE0) == 0xC0 && off + 1 < n) {
+            let b1 = strByteAt(s, off + 1);
+            (((b0 & 0x1F) << 6) | (b1 & 0x3F), off + 2)
+        } else if ((b0 & 0xF0) == 0xE0 && off + 2 < n) {
+            let b1 = strByteAt(s, off + 1);
+            let b2 = strByteAt(s, off + 2);
+            (((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F), off + 3)
+        } else if ((b0 & 0xF8) == 0xF0 && off + 3 < n) {
+            let b1 = strByteAt(s, off + 1);
+            let b2 = strByteAt(s, off + 2);
+            let b3 = strByteAt(s, off + 3);
+            (((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F), off + 4)
+        } else (b0, off + 1)
+    }
+}
+
+pub def bufPushScalar(buf: StringBuf, cp: Int): Void =
+    if (cp < 0x80) {
+        bufPushByte(buf, cp)
+    } else if (cp < 0x800) {
+        bufPushByte(buf, 0xC0 | (cp >> 6));
+        bufPushByte(buf, 0x80 | (cp & 0x3F))
+    } else if (cp < 0x10000) {
+        bufPushByte(buf, 0xE0 | (cp >> 12));
+        bufPushByte(buf, 0x80 | ((cp >> 6) & 0x3F));
+        bufPushByte(buf, 0x80 | (cp & 0x3F))
+    } else {
+        bufPushByte(buf, 0xF0 | (cp >> 18));
+        bufPushByte(buf, 0x80 | ((cp >> 12) & 0x3F));
+        bufPushByte(buf, 0x80 | ((cp >> 6) & 0x3F));
+        bufPushByte(buf, 0x80 | (cp & 0x3F))
+    }
+
+pub def utf8ToScalars(s: String): Vec Int = {
+    let n = strLen(s);
+    let out: Vec Int = vecWithCap(n);
+    let off = cellNew(0);
+    while (cellGet(off) < n) {
+        let (cp, nextOff) = utf8DecodeAt(s, cellGet(off));
+        vecPush(out, cp);
+        cellSet(off, nextOff)
+    };
+    out
+}
+
+pub def utf8ScalarCount(s: String): Int = {
+    let n = strLen(s);
+    let cnt = cellNew(0);
+    let off = cellNew(0);
+    while (cellGet(off) < n) {
+        let (_, nextOff) = utf8DecodeAt(s, cellGet(off));
+        cellSet(cnt, cellGet(cnt) + 1);
+        cellSet(off, nextOff)
+    };
+    cellGet(cnt)
+}
+
+pub def scalarsToUtf8(scalars: Vec Int, start: Int, end: Int): String = {
+    let n = vecLen(scalars);
+    let lo = if (start < 0) 0 else if (start > n) n else start;
+    let hi = if (end < lo) lo else if (end > n) n else end;
+    let b = bufWithCap((hi - lo) * 3);
+    let i = cellNew(lo);
+    while (cellGet(i) < hi) {
+        bufPushScalar(b, vecGetOr(scalars, cellGet(i), 0));
+        cellSet(i, cellGet(i) + 1)
+    };
+    bufToString(b)
+}

@@ -1,0 +1,297 @@
+/// Platform-agnostic streaming partial stabilizer and session latency timeline.
+
+use std.option.{Option, Some, None}
+use std.vec.{Vec, vecNew, vecLen, vecPush, vecGetOr, vecSet}
+use std.buf.{bufNew, bufPushByte, bufPushStr, bufToString}
+use std.str.{intToStr}
+use text.{utf8ToScalars, scalarsToUtf8}
+
+// ---------------------------------------------------------------------------
+// 1. VoiceSessionTimeline
+// ---------------------------------------------------------------------------
+
+pub data VoiceTimelineMark : Eq {
+    VtmKeyDown, VtmHoldFired, VtmHudShown, VtmEngineReady, VtmMicRunning, VtmFirstBuffer,
+    VtmFirstRequest, VtmFirstResult, VtmFirstDraw, VtmRelease, VtmFinalDone, VtmInserted,
+}
+
+pub def vtmMarkIndex(m: VoiceTimelineMark): Int = match m {
+    VtmKeyDown -> 0, VtmHoldFired -> 1, VtmHudShown -> 2, VtmEngineReady -> 3, VtmMicRunning -> 4, VtmFirstBuffer -> 5,
+    VtmFirstRequest -> 6, VtmFirstResult -> 7, VtmFirstDraw -> 8, VtmRelease -> 9, VtmFinalDone -> 10, VtmInserted -> 11,
+}
+
+pub def vtmMarkName(idx: Int): String =
+    if (idx == 0) "keyDown" else if (idx == 1) "holdFired" else if (idx == 2) "hudShown"
+    else if (idx == 3) "engineReady" else if (idx == 4) "micRunning" else if (idx == 5) "firstBuffer"
+    else if (idx == 6) "firstRequest" else if (idx == 7) "firstResult" else if (idx == 8) "firstDraw"
+    else if (idx == 9) "release" else if (idx == 10) "finalDone" else "inserted"
+
+pub data VoiceSessionTimeline { vstTimes: Vec (Option Float), vstPasses: Cell Int, vstLevelSummary: Cell String }
+
+pub def vstNew(): VoiceSessionTimeline = {
+    let arr = vecNew();
+    let i = cellNew(0);
+    while (cellGet(i) < 12) { vecPush(arr, None); cellSet(i, cellGet(i) + 1) };
+    VoiceSessionTimeline { vstTimes: arr, vstPasses: cellNew(0), vstLevelSummary: cellNew("") }
+}
+
+pub def vstBeginAt(t: VoiceSessionTimeline, now: Float): Void = {
+    let i = cellNew(0);
+    while (cellGet(i) < 12) {
+        let idx = cellGet(i);
+        vecSet(t.vstTimes, idx, if (idx == 0) Some(now) else None);
+        cellSet(i, idx + 1)
+    };
+    cellSet(t.vstPasses, 0);
+    cellSet(t.vstLevelSummary, "")
+}
+
+pub def vstMarkAt(t: VoiceSessionTimeline, m: VoiceTimelineMark, time: Float): Void = {
+    let idx = vtmMarkIndex(m);
+    match vecGetOr(t.vstTimes, idx, None) { None -> vecSet(t.vstTimes, idx, Some(time)), Some(_) -> () }
+}
+
+pub def vstCountPass(t: VoiceSessionTimeline): Void = cellSet(t.vstPasses, cellGet(t.vstPasses) + 1)
+pub def vstHas(t: VoiceSessionTimeline, m: VoiceTimelineMark): Bool = match vecGetOr(t.vstTimes, vtmMarkIndex(m), None) { Some(_) -> true, None -> false }
+
+pub def vstSummary(t: VoiceSessionTimeline): String = match vecGetOr(t.vstTimes, 0, None) {
+    None -> "",
+    Some(start) -> {
+        let b = bufNew();
+        let first = cellNew(true);
+        let pushPart = (s) -> { if (!cellGet(first)) bufPushByte(b, 32); cellSet(first, false); bufPushStr(b, s) };
+        let i = cellNew(0);
+        while (cellGet(i) < 12) {
+            let idx = cellGet(i);
+            match vecGetOr(t.vstTimes, idx, None) {
+                Some(ts) -> pushPart(vtmMarkName(idx) + "=" + intToStr(floatToInt((ts - start) * 1000.0))),
+                None -> (),
+            };
+            cellSet(i, idx + 1)
+        };
+        pushPart("passes=" + intToStr(cellGet(t.vstPasses)));
+        let lvl = cellGet(t.vstLevelSummary);
+        if (strLen(lvl) > 0) pushPart(lvl);
+        bufToString(b)
+    },
+}
+
+// ---------------------------------------------------------------------------
+// 2. VoicePartialStabilizer
+// ---------------------------------------------------------------------------
+
+pub data VoicePartialDisplay : Eq { vpdText: String, vpdTentativeCount: Int }
+pub data VoicePartialStabilizer {
+    vpsLocked: Cell (Vec Int), vpsTail: Cell (Vec Int),
+    vpsStartsMidUtterance: Cell Bool, vpsMisses: Cell Int,
+}
+pub def vpsNew(): VoicePartialStabilizer = VoicePartialStabilizer {
+    vpsLocked: cellNew(vecNew()), vpsTail: cellNew(vecNew()), vpsStartsMidUtterance: cellNew(false), vpsMisses: cellNew(0),
+}
+
+def isAsciiLetterCp(cp: Int): Bool = (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)
+def isCoreCp(cp: Int): Bool =
+    isAsciiLetterCp(cp) || (cp >= 48 && cp <= 57) || (cp >= 0x00C0 && cp <= 0x02AF)
+    || (cp >= 0x0370 && cp <= 0x1FFF) || (cp >= 0x3040 && cp <= 0x30FF) || (cp >= 0x3400 && cp <= 0x9FFF)
+    || (cp >= 0xAC00 && cp <= 0xD7AF) || (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0x20000 && cp <= 0x2FA1F)
+def isClauseEnderCp(cp: Int): Bool =
+    cp == 0xFF0C || cp == 0x3002 || cp == 0xFF01 || cp == 0xFF1F || cp == 0xFF1B || cp == 44 || cp == 46 || cp == 33 || cp == 63 || cp == 59
+def isSpaceCp(cp: Int): Bool = cp == 32 || cp == 9 || cp == 10 || cp == 13 || cp == 0x3000
+
+def sliceIntVec(arr: Vec Int, fromIdx: Int, toIdx: Int): Vec Int = {
+    let out = vecNew();
+    let i = cellNew(if (fromIdx < 0) 0 else fromIdx);
+    let end = if (toIdx > vecLen(arr)) vecLen(arr) else toIdx;
+    while (cellGet(i) < end) { vecPush(out, vecGetOr(arr, cellGet(i), 0)); cellSet(i, cellGet(i) + 1) };
+    out
+}
+
+def extractCore(cps: Vec Int): (Vec Int, Vec Int) = {
+    let chars = vecNew();
+    let indices = vecNew();
+    let i = cellNew(0);
+    while (cellGet(i) < vecLen(cps)) {
+        let idx = cellGet(i);
+        let cp = vecGetOr(cps, idx, 0);
+        if (isCoreCp(cp)) { vecPush(chars, if (cp >= 65 && cp <= 90) cp + 32 else cp); vecPush(indices, idx) };
+        cellSet(i, idx + 1)
+    };
+    (chars, indices)
+}
+
+def subRangeEq(a: Vec Int, aStart: Int, b: Vec Int, bStart: Int, len: Int): Bool = {
+    let ok = cellNew(true);
+    let k = cellNew(0);
+    while (cellGet(ok) && cellGet(k) < len) {
+        if (vecGetOr(a, aStart + cellGet(k), -1) != vecGetOr(b, bStart + cellGet(k), -2)) cellSet(ok, false);
+        cellSet(k, cellGet(k) + 1)
+    };
+    cellGet(ok)
+}
+
+def vpsContinuation(locked: Vec Int, current: Vec Int): Option (Vec Int) =
+    if (vecLen(locked) == 0) Some(current)
+    else {
+        let (lockedCore, _) = extractCore(locked);
+        let (currentCore, indices) = extractCore(current);
+        if (vecLen(lockedCore) == 0) Some(current)
+        else {
+            let needed = if (4 < vecLen(lockedCore)) 4 else vecLen(lockedCore);
+            let maxSlack = if (2 < vecLen(lockedCore) - needed) 2 else vecLen(lockedCore) - needed;
+            let found: Cell (Option (Vec Int)) = cellNew(None);
+            let isNone = () -> match cellGet(found) { None -> true, Some(_) -> false };
+            let slack = cellNew(0);
+            while (cellGet(slack) <= maxSlack && isNone()) {
+                let end = vecLen(lockedCore) - cellGet(slack);
+                let m1 = if (48 < end) 48 else end;
+                let longest = if (m1 < vecLen(currentCore)) m1 else vecLen(currentCore);
+                if (longest >= needed) {
+                    let length = cellNew(longest);
+                    while (cellGet(length) >= needed && isNone()) {
+                        let l = cellGet(length);
+                        let start = cellNew(vecLen(currentCore) - l);
+                        while (cellGet(start) >= 0 && isNone()) {
+                            let st = cellGet(start);
+                            if (subRangeEq(currentCore, st, lockedCore, end - l, l)) {
+                                let ns = cellNew(vecGetOr(indices, st + l - 1, 0) + 1);
+                                if (!isCoreCp(vecGetOr(locked, vecLen(locked) - 1, 0))) {
+                                    while (cellGet(ns) < vecLen(current) && !isCoreCp(vecGetOr(current, cellGet(ns), 0))) {
+                                        cellSet(ns, cellGet(ns) + 1)
+                                    }
+                                };
+                                cellSet(found, Some(sliceIntVec(current, cellGet(ns), vecLen(current))))
+                            };
+                            cellSet(start, st - 1)
+                        };
+                        cellSet(length, l - 1)
+                    }
+                };
+                cellSet(slack, cellGet(slack) + 1)
+            };
+            cellGet(found)
+        }
+    }
+
+def vpsAgreedPrefix(previous: Vec Int, next: Vec Int): Int = {
+    let (aChars, _) = extractCore(previous);
+    let (bChars, bIndices) = extractCore(next);
+    let matched = cellNew(0);
+    while (cellGet(matched) < vecLen(aChars) && cellGet(matched) < vecLen(bChars)
+        && vecGetOr(aChars, cellGet(matched), -1) == vecGetOr(bChars, cellGet(matched), -2)) {
+        cellSet(matched, cellGet(matched) + 1)
+    };
+    while (cellGet(matched) > 0 && cellGet(matched) < vecLen(bChars)
+        && isAsciiLetterCp(vecGetOr(bChars, cellGet(matched) - 1, 0))
+        && isAsciiLetterCp(vecGetOr(bChars, cellGet(matched), 0))
+        && vecGetOr(bIndices, cellGet(matched), 0) == vecGetOr(bIndices, cellGet(matched) - 1, 0) + 1) {
+        cellSet(matched, cellGet(matched) - 1)
+    };
+    let m = cellGet(matched);
+    if (m == 0) 0 else vecGetOr(bIndices, m - 1, 0) + 1
+}
+
+def vpsLockablePrefix(next: Vec Int, agreed: Int): Int =
+    if (agreed <= 0) 0
+    else {
+        let punctIdx = cellNew(-1);
+        let i = cellNew(agreed - 1);
+        while (cellGet(i) >= 0 && cellGet(punctIdx) < 0) {
+            if (isClauseEnderCp(vecGetOr(next, cellGet(i), 0))) cellSet(punctIdx, cellGet(i));
+            cellSet(i, cellGet(i) - 1)
+        };
+        if (cellGet(punctIdx) >= 0) {
+            let end = cellNew(cellGet(punctIdx) + 1);
+            while (cellGet(end) < vecLen(next) && isSpaceCp(vecGetOr(next, cellGet(end), 0))) cellSet(end, cellGet(end) + 1);
+            cellGet(end)
+        } else if (vecLen(next) <= 28) 0
+        else {
+            let rem = vecLen(next) - 12;
+            let cap = if (agreed < rem) agreed else rem;
+            if (cap <= 0) 0
+            else {
+                let end = cellNew(cap);
+                while (cellGet(end) > 0 && cellGet(end) < vecLen(next)
+                    && isAsciiLetterCp(vecGetOr(next, cellGet(end) - 1, 0))
+                    && isAsciiLetterCp(vecGetOr(next, cellGet(end), 0))) {
+                    cellSet(end, cellGet(end) - 1)
+                };
+                cellGet(end)
+            }
+        }
+    }
+
+def vpsLooksLikeAbruptNoise(previous: Vec Int, current: Vec Int): Bool =
+    if (vecLen(previous) < 4 || vecLen(current) * 2 >= vecLen(previous)) false
+    else {
+        let (prevCore, _) = extractCore(previous);
+        let (currCore, _) = extractCore(current);
+        let anyOverlap = cellNew(false);
+        let i = cellNew(0);
+        while (!cellGet(anyOverlap) && cellGet(i) < vecLen(currCore)) {
+            let c = vecGetOr(currCore, cellGet(i), -1);
+            let j = cellNew(0);
+            while (!cellGet(anyOverlap) && cellGet(j) < vecLen(prevCore)) {
+                if (vecGetOr(prevCore, cellGet(j), -2) == c) cellSet(anyOverlap, true);
+                cellSet(j, cellGet(j) + 1)
+            };
+            cellSet(i, cellGet(i) + 1)
+        };
+        !cellGet(anyOverlap)
+    }
+
+def vpsDisplay(s: VoicePartialStabilizer): VoicePartialDisplay = {
+    let locked = cellGet(s.vpsLocked);
+    let tail = cellGet(s.vpsTail);
+    let tailEnd = cellNew(vecLen(tail));
+    while (cellGet(tailEnd) > 0 && !isCoreCp(vecGetOr(tail, cellGet(tailEnd) - 1, 0))) cellSet(tailEnd, cellGet(tailEnd) - 1);
+    let shownTail = sliceIntVec(tail, 0, cellGet(tailEnd));
+    let prefix = if (cellGet(s.vpsStartsMidUtterance)) "…" else "";
+    VoicePartialDisplay {
+        vpdText: prefix + scalarsToUtf8(locked, 0, vecLen(locked)) + scalarsToUtf8(shownTail, 0, vecLen(shownTail)),
+        vpdTentativeCount: vecLen(shownTail),
+    }
+}
+
+pub def vpsUpdate(s: VoicePartialStabilizer, text: String, windowed: Bool): VoicePartialDisplay = {
+    let current = utf8ToScalars(text);
+    let locked = cellGet(s.vpsLocked);
+    let tail = cellGet(s.vpsTail);
+    if (vecLen(locked) == 0 && vpsLooksLikeAbruptNoise(tail, current)) {
+        let m = cellGet(s.vpsMisses) + 1;
+        cellSet(s.vpsMisses, m);
+        if (m >= 2) { cellSet(s.vpsMisses, 0); cellSet(s.vpsTail, current) };
+        vpsDisplay(s)
+    } else {
+        match vpsContinuation(locked, current) {
+            None -> {
+                let m = cellGet(s.vpsMisses) + 1;
+                cellSet(s.vpsMisses, m);
+                if (m >= 2) {
+                    cellSet(s.vpsMisses, 0);
+                    if (windowed) {
+                        cellSet(s.vpsLocked, vecNew()); cellSet(s.vpsStartsMidUtterance, true); cellSet(s.vpsTail, current)
+                    } else {
+                        let lc = vpsLockablePrefix(current, vpsAgreedPrefix(locked, current));
+                        cellSet(s.vpsLocked, sliceIntVec(current, 0, lc));
+                        cellSet(s.vpsStartsMidUtterance, false);
+                        cellSet(s.vpsTail, sliceIntVec(current, lc, vecLen(current)))
+                    }
+                };
+                vpsDisplay(s)
+            },
+            Some(next) -> {
+                cellSet(s.vpsMisses, 0);
+                if (vecLen(locked) == 0 && windowed) cellSet(s.vpsStartsMidUtterance, true);
+                let lc = vpsLockablePrefix(next, vpsAgreedPrefix(tail, next));
+                if (lc > 0) {
+                    let newLocked = sliceIntVec(locked, 0, vecLen(locked));
+                    let k = cellNew(0);
+                    while (cellGet(k) < lc) { vecPush(newLocked, vecGetOr(next, cellGet(k), 0)); cellSet(k, cellGet(k) + 1) };
+                    cellSet(s.vpsLocked, newLocked);
+                    cellSet(s.vpsTail, sliceIntVec(next, lc, vecLen(next)))
+                } else cellSet(s.vpsTail, next);
+                vpsDisplay(s)
+            },
+        }
+    }
+}
