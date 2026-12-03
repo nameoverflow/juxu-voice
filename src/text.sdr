@@ -1,4 +1,4 @@
-/// Pure Geisha UTF-8 scalar and ASCII string helpers for `juxu_voice`.
+/// Pure Sidra UTF-8 scalar and ASCII string helpers for `juxu_voice`.
 
 use std.vec.{Vec, vecWithCap, vecLen, vecPush, vecGetOr}
 use std.buf.{StringBuf, bufWithCap, bufPushByte, bufPushStr, bufToString}

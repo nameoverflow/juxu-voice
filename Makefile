@@ -1,4 +1,4 @@
-GEISHA ?= $(HOME)/.geisha/bin/geisha
+SIDRA ?= $(HOME)/.sidra/bin/sidra
 export MACOSX_DEPLOYMENT_TARGET := 14.0
 export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 
@@ -8,10 +8,10 @@ QWEN_SOURCES = helpers/juxu-qwen-asr/Package.swift $(wildcard helpers/juxu-qwen-
 .PHONY: check test qwen-helper engine-tarball clean
 
 check:
-	$(GEISHA) check
+	$(SIDRA) check
 
 test:
-	$(GEISHA) test
+	$(SIDRA) test
 
 qwen-helper: $(QWEN_HELPER)
 

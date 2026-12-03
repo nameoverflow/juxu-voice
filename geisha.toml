@@ -1,8 +1,0 @@
-name = "juxu_voice"
-version = "0.1.0"
-entry = "src/juxu_voice.gsa"
-src_dir = "src"
-tests = ["tests/voice_core_test.gsa"]
-
-[deps]
-json = { git = "https://github.com/geisha-lang/json.gsa.git", version = "0.1.0" }
