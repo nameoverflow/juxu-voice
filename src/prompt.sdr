@@ -714,7 +714,7 @@ pub def vacbIsPromptEcho(transcript: String, promptOpt: Option String): Bool = m
 // VoicePolishContextBuilder & VoicePromptBuilder
 // ---------------------------------------------------------------------------
 
-pub data VoicePolishContextBudget : Eq { VpcbFull, VpcbCompact }
+pub data VoicePolishContextBudget { VpcbFull, VpcbCompact } : Eq
 
 def splitLinesVec(s: String): Vec String = {
     let out = vecNew();

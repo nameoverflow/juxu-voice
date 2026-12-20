@@ -10,10 +10,10 @@ use text.{utf8ToScalars, scalarsToUtf8}
 // 1. VoiceSessionTimeline
 // ---------------------------------------------------------------------------
 
-pub data VoiceTimelineMark : Eq {
+pub data VoiceTimelineMark {
     VtmKeyDown, VtmHoldFired, VtmHudShown, VtmEngineReady, VtmMicRunning, VtmFirstBuffer,
     VtmFirstRequest, VtmFirstResult, VtmFirstDraw, VtmRelease, VtmFinalDone, VtmInserted,
-}
+} : Eq
 
 pub def vtmMarkIndex(m: VoiceTimelineMark): Int = match m {
     VtmKeyDown -> 0, VtmHoldFired -> 1, VtmHudShown -> 2, VtmEngineReady -> 3, VtmMicRunning -> 4, VtmFirstBuffer -> 5,
@@ -80,7 +80,7 @@ pub def vstSummary(t: VoiceSessionTimeline): String = match vecGetOr(t.vstTimes,
 // 2. VoicePartialStabilizer
 // ---------------------------------------------------------------------------
 
-pub data VoicePartialDisplay : Eq { vpdText: String, vpdTentativeCount: Int }
+pub data VoicePartialDisplay { vpdText: String, vpdTentativeCount: Int } : Eq
 pub data VoicePartialStabilizer {
     vpsLocked: Cell (Vec Int), vpsTail: Cell (Vec Int),
     vpsStartsMidUtterance: Cell Bool, vpsMisses: Cell Int,

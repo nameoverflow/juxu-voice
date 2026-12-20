@@ -25,7 +25,7 @@ def vec5(a, b, c, d, e) = { let v = vec4(a, b, c, d); vecPush(v, e); v }
 /// - `VpmCloudBYOK`: Cloud ASR + optional Cloud LLM polish (single or split BYOK key).
 /// - `VpmHybrid`: Local resident ASR + Cloud BYOK LLM polish (lowest latency, audio stays local).
 /// - `VpmLocal`: 100% offline local ASR + optional local LLM polish.
-pub data VoiceProviderMode : Eq { VpmCloudBYOK, VpmHybrid, VpmLocal }
+pub data VoiceProviderMode { VpmCloudBYOK, VpmHybrid, VpmLocal } : Eq
 
 pub def vpmAllCases(): Vec VoiceProviderMode = vec3(VpmCloudBYOK, VpmHybrid, VpmLocal)
 
@@ -53,12 +53,12 @@ pub def vpmSummary(m: VoiceProviderMode): String = match m {
 }
 
 /// Effective ASR execution stage after decoupling from Polish.
-pub data VoiceASRBackend : Eq { VabCloud, VabLocal }
+pub data VoiceASRBackend { VabCloud, VabLocal } : Eq
 
 /// Effective Polish execution stage after decoupling from ASR.
-pub data VoicePolishBackend : Eq { VpbNone, VpbCloud, VpbLocal }
+pub data VoicePolishBackend { VpbNone, VpbCloud, VpbLocal } : Eq
 
-pub data VoiceCloudPreset : Eq { VcpGroq, VcpOpenAI, VcpSiliconFlow, VcpCustom }
+pub data VoiceCloudPreset { VcpGroq, VcpOpenAI, VcpSiliconFlow, VcpCustom } : Eq
 pub def vcpAllCases(): Vec VoiceCloudPreset = vec4(VcpGroq, VcpOpenAI, VcpSiliconFlow, VcpCustom)
 pub def vcpToRaw(p: VoiceCloudPreset): String = match p {
     VcpGroq -> "groq", VcpOpenAI -> "openai", VcpSiliconFlow -> "siliconflow", VcpCustom -> "custom",
@@ -89,7 +89,7 @@ pub def vcpSubtitle(p: VoiceCloudPreset): String = match p {
     VcpCustom -> "自由填写 OpenAI 兼容 Base URL、模型名与 API Key",
 }
 
-pub data VoiceKeychainAccount : Eq { VkaGroq, VkaOpenAI, VkaSiliconFlow, VkaCustomASR, VkaCustomLLM }
+pub data VoiceKeychainAccount { VkaGroq, VkaOpenAI, VkaSiliconFlow, VkaCustomASR, VkaCustomLLM } : Eq
 pub def vkaToRaw(a: VoiceKeychainAccount): String = match a {
     VkaGroq -> "cloud-key-groq", VkaOpenAI -> "cloud-key-openai",
     VkaSiliconFlow -> "cloud-key-siliconflow", VkaCustomASR -> "cloud-key-custom-asr", VkaCustomLLM -> "cloud-key-custom-llm",
@@ -98,7 +98,7 @@ pub def vcpKeychainAccount(p: VoiceCloudPreset): VoiceKeychainAccount = match p 
     VcpGroq -> VkaGroq, VcpOpenAI -> VkaOpenAI, VcpSiliconFlow -> VkaSiliconFlow, VcpCustom -> VkaCustomASR,
 }
 
-pub data VoiceLocalASRModelPreset : Eq { VlaQwen3ASR, VlaWhisperTurbo, VlaWhisperBase, VlaAppleSpeech, VlaCustomHTTP }
+pub data VoiceLocalASRModelPreset { VlaQwen3ASR, VlaWhisperTurbo, VlaWhisperBase, VlaAppleSpeech, VlaCustomHTTP } : Eq
 pub def vlaAllCases(): Vec VoiceLocalASRModelPreset = vec5(VlaQwen3ASR, VlaWhisperTurbo, VlaWhisperBase, VlaAppleSpeech, VlaCustomHTTP)
 pub def vlaToRaw(p: VoiceLocalASRModelPreset): String = match p {
     VlaQwen3ASR -> "qwen3_asr", VlaWhisperTurbo -> "whisper_turbo", VlaWhisperBase -> "whisper_base",
@@ -127,7 +127,7 @@ pub def vlaIsEngineBackend(p: VoiceLocalASRModelPreset): Bool = match p {
     VlaQwen3ASR -> true, VlaWhisperTurbo -> true, VlaWhisperBase -> true, _ -> false,
 }
 
-pub data VoiceLocalLLMPreset : Eq { VllQwen15B, VllOllamaHTTP, VllNone }
+pub data VoiceLocalLLMPreset { VllQwen15B, VllOllamaHTTP, VllNone } : Eq
 pub def vllAllCases(): Vec VoiceLocalLLMPreset = vec3(VllQwen15B, VllOllamaHTTP, VllNone)
 pub def vllToRaw(p: VoiceLocalLLMPreset): String = match p {
     VllQwen15B -> "qwen_1_5b", VllOllamaHTTP -> "ollama_http", VllNone -> "none",
@@ -142,7 +142,7 @@ pub def vllModelFilename(p: VoiceLocalLLMPreset): Option String = match p {
     VllQwen15B -> Some("qwen2.5-1.5b-instruct-q4_k_m.gguf"), _ -> None,
 }
 
-pub data VoiceTriggerKey : Eq { VtkRightOption, VtkRightCommand, VtkFnKey, VtkOptionSpace }
+pub data VoiceTriggerKey { VtkRightOption, VtkRightCommand, VtkFnKey, VtkOptionSpace } : Eq
 pub def vtkAllCases(): Vec VoiceTriggerKey = vec4(VtkRightOption, VtkRightCommand, VtkFnKey, VtkOptionSpace)
 pub def vtkToRaw(k: VoiceTriggerKey): String = match k {
     VtkRightOption -> "right_option", VtkRightCommand -> "right_command", VtkFnKey -> "fn_key", VtkOptionSpace -> "option_space",
@@ -158,13 +158,13 @@ pub def vtkModifierKeyCode(k: VoiceTriggerKey): Option Int = match k {
     VtkRightOption -> Some(0x3D), VtkRightCommand -> Some(0x36), VtkFnKey -> Some(0x3F), VtkOptionSpace -> None,
 }
 
-pub data VoiceOutputMode : Eq { VomSmartPolish, VomRawDictation }
+pub data VoiceOutputMode { VomSmartPolish, VomRawDictation } : Eq
 pub def vomAllCases(): Vec VoiceOutputMode = vec2(VomSmartPolish, VomRawDictation)
 pub def vomToRaw(m: VoiceOutputMode): String = match m { VomSmartPolish -> "smart_polish", VomRawDictation -> "raw_dictation" }
 pub def vomFromRaw(s: String): VoiceOutputMode = if (s == "raw_dictation") VomRawDictation else VomSmartPolish
 pub def vomDisplayName(m: VoiceOutputMode): String = match m { VomSmartPolish -> "智能整理（推荐）", VomRawDictation -> "原始听写（原话直出）" }
 
-pub data VoiceToneMode : Eq { VtmAutoByApp, VtmCasual, VtmProfessional, VtmConcise }
+pub data VoiceToneMode { VtmAutoByApp, VtmCasual, VtmProfessional, VtmConcise } : Eq
 pub def vtmAllCases(): Vec VoiceToneMode = vec4(VtmAutoByApp, VtmCasual, VtmProfessional, VtmConcise)
 pub def vtmToRaw(t: VoiceToneMode): String = match t {
     VtmAutoByApp -> "auto_by_app", VtmCasual -> "casual", VtmProfessional -> "professional", VtmConcise -> "concise",
@@ -421,9 +421,9 @@ pub def vlcsFormattedModelSize(s: VoiceLocalComponentStatus): String = {
     else intToStr((b + 500000) / 1000000) + " MB"
 }
 
-pub data VoiceInstallPhase : Eq {
+pub data VoiceInstallPhase {
     VipIdle, VipInstallingDep(String), VipDownloadingModel(String, Float, String), VipCompleted(String), VipFailed(String),
-}
+} : Eq
 pub def vipIsBusy(p: VoiceInstallPhase): Bool = match p { VipInstallingDep(_) -> true, VipDownloadingModel(_, _, _) -> true, _ -> false }
 
 pub data VoiceContextSummary {
