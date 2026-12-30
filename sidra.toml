@@ -5,4 +5,4 @@ src_dir = "src"
 tests = ["tests/voice_core_test.sdr"]
 
 [deps]
-json = { git = "https://github.com/sidra-lang/json.sdr.git", version = "0.2.0" }
+json = { git = "https://github.com/sidra-lang/json.sdr.git", version = "0.2.2" }
