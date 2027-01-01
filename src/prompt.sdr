@@ -21,34 +21,32 @@ use config.{
 
 pub def vpJoinStrings(items: Vec String, sep: String): String = {
   let b = bufNew();
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(items)) {
-    if (cellGet(i) > 0) bufPushStr(b, sep);
-    bufPushStr(b, vecGetOr(items, cellGet(i), ""));
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(items)) {
+      if (i > 0) bufPushStr(b, sep);
+      bufPushStr(b, vecGetOr(items, i, ""));
+      continue(i + 1)
+    } else ()
   };
   bufToString(b)
 }
 
 def inPipeSet(set: String, s: String): Bool = strLen(s) > 0 && strContains(set, "|" + s + "|")
 
-def vecHasStr(v: Vec String, s: String): Bool = {
-  let found = cellNew(false);
-  let i = cellNew(0);
-  while (!cellGet(found) && cellGet(i) < vecLen(v)) {
-    if (vecGetOr(v, cellGet(i), "") == s) cellSet(found, true);
-    cellSet(i, cellGet(i) + 1)
-  };
-  cellGet(found)
-}
-
-def vecAppendAll(dst: Vec String, src: Vec String, maxLen: Int): Void = {
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(src) && vecLen(dst) < maxLen) {
-    vecPush(dst, vecGetOr(src, cellGet(i), ""));
-    cellSet(i, cellGet(i) + 1)
+def vecHasStr(v: Vec String, s: String): Bool =
+  for (i = 0) {
+    if (i < vecLen(v)) {
+      if (vecGetOr(v, i, "") == s) true else continue(i + 1)
+    } else false
   }
-}
+
+def vecAppendAll(dst: Vec String, src: Vec String, maxLen: Int): Void =
+  for (i = 0) {
+    if (i < vecLen(src) && vecLen(dst) < maxLen) {
+      vecPush(dst, vecGetOr(src, i, ""));
+      continue(i + 1)
+    } else ()
+  }
 
 // ---------------------------------------------------------------------------
 // VoiceContextPolicy
@@ -234,16 +232,11 @@ pub def vpPolishContext(prefs: VoicePreferences, ctx: VoiceContext): VoiceContex
 // VoiceContextText
 // ---------------------------------------------------------------------------
 
-def stripFixpoint(text: String, step: String -> String): String = {
-  let out = cellNew(text);
-  let done = cellNew(false);
-  while (!cellGet(done)) {
-    let prev = cellGet(out);
+def stripFixpoint(text: String, step: String -> String): String =
+  for (prev = text) {
     let next = step(prev);
-    if (next == prev) cellSet(done, true) else cellSet(out, next)
-  };
-  cellGet(out)
-}
+    if (next == prev) prev else continue(next)
+  }
 
 def stripChatMLOnce(s: String): String =
   replaceSubstrAll(replaceSubstrAll(replaceSubstrAll(s, "<|im_start|>", ""), "<|im_end|>", ""), "<|endoftext|>", "")
@@ -262,25 +255,26 @@ pub def vctNeutralized(text: String): String =
 def vctCollapse(raw: String): String = {
   let cps = utf8ToScalars(raw);
   let b = bufNew();
-  let hasOut = cellNew(false);
-  let pendingSpace = cellNew(false);
-  let newlines = cellNew(0);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(cps)) {
-    let cp = vecGetOr(cps, cellGet(i), 0);
-    if (cp == 0xFFFC || cp == 0xFFFD || cp == 0x200B || cp == 0x200C || cp == 0x200D || cp == 0x2060 || cp == 0xFEFF) ()
-    else if (cp == 0x0A || cp == 0x0D || cp == 0x2028 || cp == 0x2029) { cellSet(newlines, cellGet(newlines) + 1); cellSet(pendingSpace, false) }
-    else if (cp == 0x09 || cp == 0x20 || cp == 0xA0 || cp == 0x3000) cellSet(pendingSpace, true)
-    else if (cp < 0x20 || (cp >= 0x7F && cp <= 0x9F)) ()
-    else {
-      if (cellGet(hasOut)) {
-        if (cellGet(newlines) > 0) bufPushStr(b, if (cellGet(newlines) > 1) "\n\n" else "\n")
-        else if (cellGet(pendingSpace)) bufPushByte(b, 32)
-      };
-      cellSet(newlines, 0); cellSet(pendingSpace, false); cellSet(hasOut, true);
-      bufPushScalar(b, cp)
-    };
-    cellSet(i, cellGet(i) + 1)
+  let _ = for (i = 0, hasOut = false, pendingSpace = false, newlines = 0) {
+    if (i < vecLen(cps)) {
+      let cp = vecGetOr(cps, i, 0);
+      if (cp == 0xFFFC || cp == 0xFFFD || cp == 0x200B || cp == 0x200C || cp == 0x200D || cp == 0x2060 || cp == 0xFEFF) {
+        continue(i + 1, hasOut, pendingSpace, newlines)
+      } else if (cp == 0x0A || cp == 0x0D || cp == 0x2028 || cp == 0x2029) {
+        continue(i + 1, hasOut, false, newlines + 1)
+      } else if (cp == 0x09 || cp == 0x20 || cp == 0xA0 || cp == 0x3000) {
+        continue(i + 1, hasOut, true, newlines)
+      } else if (cp < 0x20 || (cp >= 0x7F && cp <= 0x9F)) {
+        continue(i + 1, hasOut, pendingSpace, newlines)
+      } else {
+        if (hasOut) {
+          if (newlines > 0) bufPushStr(b, if (newlines > 1) "\n\n" else "\n")
+          else if (pendingSpace) bufPushByte(b, 32)
+        };
+        bufPushScalar(b, cp);
+        continue(i + 1, true, false, 0)
+      }
+    } else hasOut
   };
   bufToString(b)
 }
@@ -306,13 +300,12 @@ pub def vctTail(text: String, limit: Int): String =
       let start = n - limit;
       let q = if (limit / 4 > 4) limit / 4 else 4;
       let window = if (limit - 1 < q) limit - 1 else q;
-      let found = cellNew(-1);
-      let k = cellNew(0);
-      while (cellGet(k) < window && cellGet(found) < 0) {
-        if (isBoundaryCp(vecGetOr(cps, start + cellGet(k), 0))) cellSet(found, cellGet(k));
-        cellSet(k, cellGet(k) + 1)
+      let found = for (k = 0) {
+        if (k < window) {
+          if (isBoundaryCp(vecGetOr(cps, start + k, 0))) k else continue(k + 1)
+        } else -1
       };
-      if (cellGet(found) >= 0) strTrim(scalarsToUtf8(cps, start + cellGet(found) + 1, n))
+      if (found >= 0) strTrim(scalarsToUtf8(cps, start + found + 1, n))
       else scalarsToUtf8(cps, start, n)
     }
   }
@@ -326,13 +319,12 @@ pub def vctHead(text: String, limit: Int): String =
     else {
       let q = if (limit / 4 > 4) limit / 4 else 4;
       let minIdx = limit - (if (limit - 1 < q) limit - 1 else q);
-      let found = cellNew(-1);
-      let k = cellNew(limit - 1);
-      while (cellGet(k) >= minIdx && cellGet(found) < 0) {
-        if (isBoundaryCp(vecGetOr(cps, cellGet(k), 0))) cellSet(found, cellGet(k));
-        cellSet(k, cellGet(k) - 1)
+      let found = for (k = limit - 1) {
+        if (k >= minIdx) {
+          if (isBoundaryCp(vecGetOr(cps, k, 0))) k else continue(k - 1)
+        } else -1
       };
-      if (cellGet(found) >= 0) strTrim(scalarsToUtf8(cps, 0, cellGet(found) + 1))
+      if (found >= 0) strTrim(scalarsToUtf8(cps, 0, found + 1))
       else scalarsToUtf8(cps, 0, limit)
     }
   }
@@ -341,14 +333,14 @@ pub def vctSanitizedURL(rawOpt: Option String, limit: Int): Option String = {
   let trimmed = vctSingleLineOpt(rawOpt);
   if (!strStartsWith(trimmed, "http://") && !strStartsWith(trimmed, "https://")) None
   else {
-    let qIdx = cellNew(strLen(trimmed));
-    let i = cellNew(0);
-    while (cellGet(i) < cellGet(qIdx)) {
-      let ch = strByteAt(trimmed, cellGet(i)) & 0xFF;
-      if (ch == 63 || ch == 35) cellSet(qIdx, cellGet(i));
-      cellSet(i, cellGet(i) + 1)
+    let nTrim = strLen(trimmed);
+    let qIdx = for (i = 0) {
+      if (i < nTrim) {
+        let ch = strByteAt(trimmed, i) & 0xFF;
+        if (ch == 63 || ch == 35) i else continue(i + 1)
+      } else nTrim
     };
-    let stripped = strSlice(trimmed, 0, cellGet(qIdx));
+    let stripped = strSlice(trimmed, 0, qIdx);
     let cps = utf8ToScalars(stripped);
     let capped = if (vecLen(cps) > limit) scalarsToUtf8(cps, 0, limit) else stripped;
     if (strLen(capped) <= 8) None else Some(capped)
@@ -383,11 +375,12 @@ pub def vctWindowTitle(ctx: VoiceContext, limit: Int): String = {
 
 pub def vpbDeduplicatedVocabulary(items: Vec String, limit: Int): Vec String = {
   let out = vecNew();
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(items) && vecLen(out) < limit) {
-    let t = strTrim(vecGetOr(items, cellGet(i), ""));
-    if (strLen(t) > 0 && !vecHasStr(out, t)) vecPush(out, t);
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(items) && vecLen(out) < limit) {
+      let t = strTrim(vecGetOr(items, i, ""));
+      if (strLen(t) > 0 && !vecHasStr(out, t)) vecPush(out, t);
+      continue(i + 1)
+    } else ()
   };
   out
 }
@@ -408,24 +401,26 @@ pub def vctExtractTerms(sources: Vec (String, Int), excluding: Vec String, limit
   if (limit <= 0) vecNew()
   else {
     let exclLower = vecNew();
-    let ei = cellNew(0);
-    while (cellGet(ei) < vecLen(excluding)) { vecPush(exclLower, asciiLower(vecGetOr(excluding, cellGet(ei), ""))); cellSet(ei, cellGet(ei) + 1) };
+    for (ei = 0) {
+      if (ei < vecLen(excluding)) {
+        vecPush(exclLower, asciiLower(vecGetOr(excluding, ei, "")));
+        continue(ei + 1)
+      } else ()
+    };
     let cands: Vec TermCand = vecNew();
     let order = cellNew(0);
 
     let addCand = (term, base, weight, lowerPlain) -> {
       let key = asciiLower(term);
       if (!vecHasStr(exclLower, key)) {
-        let foundIdx = cellNew(-1);
-        let j = cellNew(0);
-        while (cellGet(foundIdx) < 0 && cellGet(j) < vecLen(cands)) {
-          if ((vecGetOr(cands, cellGet(j), emptyTermCand())).tcKey == key) cellSet(foundIdx, cellGet(j));
-          cellSet(j, cellGet(j) + 1)
+        let foundIdx = for (j = 0) {
+          if (j < vecLen(cands)) {
+            if ((vecGetOr(cands, j, emptyTermCand())).tcKey == key) j else continue(j + 1)
+          } else -1
         };
-        if (cellGet(foundIdx) >= 0) {
-          let idx = cellGet(foundIdx);
-          let c = vecGetOr(cands, idx, emptyTermCand());
-          vecSet(cands, idx, TermCand {
+        if (foundIdx >= 0) {
+          let c = vecGetOr(cands, foundIdx, emptyTermCand());
+          vecSet(cands, foundIdx, TermCand {
             tcKey: c.tcKey, tcTerm: c.tcTerm,
             tcScore: if (c.tcScore > base * weight) c.tcScore else base * weight,
             tcCount: c.tcCount + 1, tcOrder: c.tcOrder, tcLowerPlain: c.tcLowerPlain && lowerPlain,
@@ -438,122 +433,113 @@ pub def vctExtractTerms(sources: Vec (String, Int), excluding: Vec String, limit
       }
     };
 
-    let si = cellNew(0);
-    while (cellGet(si) < vecLen(sources)) {
-      let (raw, weight) = vecGetOr(sources, cellGet(si), ("", 1));
-      if (strLen(raw) > 0) {
-        let text = vctHead(raw, 6000);
-        let n = strLen(text);
-        let p = cellNew(0);
-        while (cellGet(p) < n) {
-          let start = cellGet(p);
-          if (isLatinAlpha(strByteAt(text, start) & 0xFF)) {
-            let q = cellNew(start + 1);
-            let cont = cellNew(true);
-            while (cellGet(cont) && cellGet(q) < n) {
-              let cur = cellGet(q);
-              let bc = strByteAt(text, cur) & 0xFF;
-              if (isLatinAlnum(bc)) cellSet(q, cur + 1)
-              else if (isTokenConnector(bc) && cur + 1 < n && isLatinAlnum(strByteAt(text, cur + 1) & 0xFF)) cellSet(q, cur + 2)
-              else cellSet(cont, false)
-            };
-            let end = cellGet(q);
-            let tok = strSlice(text, start, end);
-            let tLen = strLen(tok);
-            if (tLen >= 2 && tLen <= 32 && !isStopword(asciiLower(tok))) {
-              let letters = cellNew(0);
-              let uppers = cellNew(0);
-              let hasDigSep = cellNew(false);
-              let k = cellNew(0);
-              while (cellGet(k) < tLen) {
-                let ch = strByteAt(tok, cellGet(k)) & 0xFF;
-                if (isLatinAlpha(ch)) {
-                  cellSet(letters, cellGet(letters) + 1);
-                  if (ch >= 65 && ch <= 90) cellSet(uppers, cellGet(uppers) + 1)
-                } else cellSet(hasDigSep, true);
-                cellSet(k, cellGet(k) + 1)
-              };
-              let up = cellGet(uppers);
-              let isAllCaps = up == cellGet(letters) && up >= 2;
-              let b0 = strByteAt(tok, 0) & 0xFF;
-              let isMixed = !isAllCaps && (up >= 2 || (up >= 1 && b0 >= 97 && b0 <= 122));
-              if (isMixed || isAllCaps || cellGet(hasDigSep)) addCand(tok, 3, weight, false)
-              else if (up == 1 && b0 >= 65 && b0 <= 90) addCand(tok, 2, weight, false)
-              else if (tLen >= 4) addCand(tok, 1, weight, true)
-            };
-            cellSet(p, end)
-          } else cellSet(p, start + 1)
-        };
-        // Quoted CJK `《...》` / `「...」` / `『...』` / `“...”`
-        let cps = utf8ToScalars(text);
-        let ci = cellNew(0);
-        while (cellGet(ci) < vecLen(cps)) {
-          let idx = cellGet(ci);
-          let cp = vecGetOr(cps, idx, 0);
-          if (cp == 0x300A || cp == 0x300C || cp == 0x300E || cp == 0x201C) {
-            let closeIdx = cellNew(-1);
-            let cj = cellNew(idx + 1);
-            while (cellGet(cj) < vecLen(cps) && cellGet(cj) <= idx + 17 && cellGet(closeIdx) < 0) {
-              let c2 = vecGetOr(cps, cellGet(cj), 0);
-              if (c2 == 10) cellSet(closeIdx, -2)
-              else if (c2 == 0x300B || c2 == 0x300D || c2 == 0x300F || c2 == 0x201D) cellSet(closeIdx, cellGet(cj));
-              cellSet(cj, cellGet(cj) + 1)
-            };
-            let cl = cellGet(closeIdx);
-            if (cl >= idx + 3) {
-              let hasHan = cellNew(false);
-              let ck = cellNew(idx + 1);
-              while (cellGet(ck) < cl) {
-                let ch = vecGetOr(cps, cellGet(ck), 0);
-                if (ch >= 0x3400 && ch <= 0x9FFF) cellSet(hasHan, true);
-                cellSet(ck, cellGet(ck) + 1)
-              };
-              if (cellGet(hasHan)) {
-                let inner = strTrim(scalarsToUtf8(cps, idx + 1, cl));
-                if (strLen(inner) > 0) addCand(inner, 3, weight, false)
-              }
-            }
+    for (si = 0) {
+      if (si < vecLen(sources)) {
+        let (raw, weight) = vecGetOr(sources, si, ("", 1));
+        if (strLen(raw) > 0) {
+          let text = vctHead(raw, 6000);
+          let n = strLen(text);
+          for (start = 0) {
+            if (start < n) {
+              if (isLatinAlpha(strByteAt(text, start) & 0xFF)) {
+                let end = for (cur = start + 1) {
+                  if (cur < n) {
+                    let bc = strByteAt(text, cur) & 0xFF;
+                    if (isLatinAlnum(bc)) continue(cur + 1)
+                    else if (isTokenConnector(bc) && cur + 1 < n && isLatinAlnum(strByteAt(text, cur + 1) & 0xFF)) continue(cur + 2)
+                    else cur
+                  } else cur
+                };
+                let tok = strSlice(text, start, end);
+                let tLen = strLen(tok);
+                if (tLen >= 2 && tLen <= 32 && !isStopword(asciiLower(tok))) {
+                  let (letters, up, hasDigSep) = for (k = 0, letters = 0, uppers = 0, hasDigSep = false) {
+                    if (k < tLen) {
+                      let ch = strByteAt(tok, k) & 0xFF;
+                      if (isLatinAlpha(ch)) {
+                        continue(k + 1, letters + 1, if (ch >= 65 && ch <= 90) uppers + 1 else uppers, hasDigSep)
+                      } else continue(k + 1, letters, uppers, true)
+                    } else (letters, uppers, hasDigSep)
+                  };
+                  let isAllCaps = up == letters && up >= 2;
+                  let b0 = strByteAt(tok, 0) & 0xFF;
+                  let isMixed = !isAllCaps && (up >= 2 || (up >= 1 && b0 >= 97 && b0 <= 122));
+                  if (isMixed || isAllCaps || hasDigSep) addCand(tok, 3, weight, false)
+                  else if (up == 1 && b0 >= 65 && b0 <= 90) addCand(tok, 2, weight, false)
+                  else if (tLen >= 4) addCand(tok, 1, weight, true)
+                };
+                continue(end)
+              } else continue(start + 1)
+            } else ()
           };
-          cellSet(ci, idx + 1)
-        }
-      };
-      cellSet(si, cellGet(si) + 1)
+          // Quoted CJK `《...》` / `「...」` / `『...』` / `“...”`
+          let cps = utf8ToScalars(text);
+          for (idx = 0) {
+            if (idx < vecLen(cps)) {
+              let cp = vecGetOr(cps, idx, 0);
+              if (cp == 0x300A || cp == 0x300C || cp == 0x300E || cp == 0x201C) {
+                let cl = for (cj = idx + 1) {
+                  if (cj < vecLen(cps) && cj <= idx + 17) {
+                    let c2 = vecGetOr(cps, cj, 0);
+                    if (c2 == 10) -2
+                    else if (c2 == 0x300B || c2 == 0x300D || c2 == 0x300F || c2 == 0x201D) cj
+                    else continue(cj + 1)
+                  } else -1
+                };
+                if (cl >= idx + 3) {
+                  let hasHan = for (ck = idx + 1) {
+                    if (ck < cl) {
+                      let ch = vecGetOr(cps, ck, 0);
+                      if (ch >= 0x3400 && ch <= 0x9FFF) true else continue(ck + 1)
+                    } else false
+                  };
+                  if (hasHan) {
+                    let inner = strTrim(scalarsToUtf8(cps, idx + 1, cl));
+                    if (strLen(inner) > 0) addCand(inner, 3, weight, false)
+                  }
+                }
+              };
+              continue(idx + 1)
+            } else ()
+          }
+        };
+        continue(si + 1)
+      } else ()
     };
 
     let kept: Vec TermCand = vecNew();
-    let ki = cellNew(0);
-    while (cellGet(ki) < vecLen(cands)) {
-      let c = vecGetOr(cands, cellGet(ki), emptyTermCand());
-      if (!c.tcLowerPlain || c.tcCount >= 2) vecPush(kept, c);
-      cellSet(ki, cellGet(ki) + 1)
+    for (ki = 0) {
+      if (ki < vecLen(cands)) {
+        let c = vecGetOr(cands, ki, emptyTermCand());
+        if (!c.tcLowerPlain || c.tcCount >= 2) vecPush(kept, c);
+        continue(ki + 1)
+      } else ()
     };
 
     let out = vecNew();
     let used = vecNew();
-    let ui = cellNew(0);
-    while (cellGet(ui) < vecLen(kept)) { vecPush(used, false); cellSet(ui, cellGet(ui) + 1) };
-    let picked = cellNew(0);
-    while (cellGet(picked) < limit && cellGet(picked) < vecLen(kept)) {
-      let bestIdx = cellNew(-1);
-      let bestRank = cellNew(-999999);
-      let bestOrd = cellNew(999999);
-      let m = cellNew(0);
-      while (cellGet(m) < vecLen(kept)) {
-        let idx = cellGet(m);
-        if (!vecGetOr(used, idx, true)) {
-          let c = vecGetOr(kept, idx, emptyTermCand());
-          let r = c.tcScore + (if (c.tcCount < 5) c.tcCount else 5) - 1;
-          if (r > cellGet(bestRank) || (r == cellGet(bestRank) && c.tcOrder < cellGet(bestOrd))) {
-            cellSet(bestIdx, idx); cellSet(bestRank, r); cellSet(bestOrd, c.tcOrder)
-          }
+    for (ui = 0) {
+      if (ui < vecLen(kept)) { vecPush(used, false); continue(ui + 1) } else ()
+    };
+    for (picked = 0) {
+      if (picked < limit && picked < vecLen(kept)) {
+        let (bestIdx, _, _) = for (idx = 0, bestIdx = -1, bestRank = -999999, bestOrd = 999999) {
+          if (idx < vecLen(kept)) {
+            if (!vecGetOr(used, idx, true)) {
+              let c = vecGetOr(kept, idx, emptyTermCand());
+              let r = c.tcScore + (if (c.tcCount < 5) c.tcCount else 5) - 1;
+              if (r > bestRank || (r == bestRank && c.tcOrder < bestOrd)) {
+                continue(idx + 1, idx, r, c.tcOrder)
+              } else continue(idx + 1, bestIdx, bestRank, bestOrd)
+            } else continue(idx + 1, bestIdx, bestRank, bestOrd)
+          } else (bestIdx, bestRank, bestOrd)
         };
-        cellSet(m, idx + 1)
-      };
-      if (cellGet(bestIdx) >= 0) {
-        vecSet(used, cellGet(bestIdx), true);
-        vecPush(out, (vecGetOr(kept, cellGet(bestIdx), emptyTermCand())).tcTerm)
-      };
-      cellSet(picked, cellGet(picked) + 1)
+        if (bestIdx >= 0) {
+          vecSet(used, bestIdx, true);
+          vecPush(out, (vecGetOr(kept, bestIdx, emptyTermCand())).tcTerm)
+        };
+        continue(picked + 1)
+      } else ()
     };
     out
   }
@@ -588,30 +574,26 @@ pub def vatCharacterBudget(t: VoiceASRContextTarget): Int = match t {
 def filterShortVocab(raw: Vec String, cap: Int): Vec String = {
   let dedup = vpbDeduplicatedVocabulary(raw, cap);
   let out = vecNew();
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(dedup)) {
-    let v = vecGetOr(dedup, cellGet(i), "");
-    if (utf8ScalarCount(v) <= 40) vecPush(out, v);
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(dedup)) {
+      let v = vecGetOr(dedup, i, "");
+      if (utf8ScalarCount(v) <= 40) vecPush(out, v);
+      continue(i + 1)
+    } else ()
   };
   out
 }
 
-def joinedWithinLimit(items: Vec String, sep: String, limit: Int): String = {
-  let out = cellNew("");
-  let stop = cellNew(false);
-  let i = cellNew(0);
-  while (!cellGet(stop) && cellGet(i) < vecLen(items)) {
-    let item = vecGetOr(items, cellGet(i), "");
-    if (strLen(item) > 0) {
-      let cur = cellGet(out);
-      let next = if (strLen(cur) == 0) item else cur + sep + item;
-      if (utf8ScalarCount(next) > limit) cellSet(stop, true) else cellSet(out, next)
-    };
-    cellSet(i, cellGet(i) + 1)
-  };
-  cellGet(out)
-}
+def joinedWithinLimit(items: Vec String, sep: String, limit: Int): String =
+  for (i = 0, out = "") {
+    if (i < vecLen(items)) {
+      let item = vecGetOr(items, i, "");
+      if (strLen(item) > 0) {
+        let next = if (strLen(out) == 0) item else out + sep + item;
+        if (utf8ScalarCount(next) > limit) out else continue(i + 1, next)
+      } else continue(i + 1, out)
+    } else out
+  }
 
 pub def vacbRecognitionContext(context: VoiceContext, target: VoiceASRContextTarget, language: String): Option String = {
   let ctx = vctxPromptSafe(context);
@@ -661,13 +643,14 @@ pub def vacbContextualStrings(context: VoiceContext, limit: Int): Vec String = {
 def normalizeEcho(s: String): String = {
   let cps = utf8ToScalars(s);
   let b = bufNew();
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(cps)) {
-    let cp = vecGetOr(cps, cellGet(i), 0);
-    if ((cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || (cp >= 48 && cp <= 57) || (cp >= 0x3040 && cp <= 0x9FFF) || (cp >= 0xAC00 && cp <= 0xD7AF)) {
-      bufPushScalar(b, if (cp >= 65 && cp <= 90) cp + 32 else cp)
-    };
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < vecLen(cps)) {
+      let cp = vecGetOr(cps, i, 0);
+      if ((cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || (cp >= 48 && cp <= 57) || (cp >= 0x3040 && cp <= 0x9FFF) || (cp >= 0xAC00 && cp <= 0xD7AF)) {
+        bufPushScalar(b, if (cp >= 65 && cp <= 90) cp + 32 else cp)
+      };
+      continue(i + 1)
+    } else ()
   };
   bufToString(b)
 }
@@ -686,26 +669,27 @@ pub def vacbIsPromptEcho(transcript: String, promptOpt: Option String): Bool = m
     else {
       let cps = utf8ToScalars(prompt);
       let items = vecNew();
-      let cur = cellNew(bufNew());
-      let flush = () -> {
-        let norm = normalizeEcho(bufToString(cellGet(cur)));
-        cellSet(cur, bufNew());
-        if (utf8ScalarCount(norm) >= 2 && !vecHasStr(items, norm)) vecPush(items, norm)
+      let lastBuf = for (i = 0, cur = bufNew()) {
+        if (i < vecLen(cps)) {
+          let cp = vecGetOr(cps, i, 0);
+          if (isEchoSepCp(cp)) {
+            let norm = normalizeEcho(bufToString(cur));
+            if (utf8ScalarCount(norm) >= 2 && !vecHasStr(items, norm)) vecPush(items, norm);
+            continue(i + 1, bufNew())
+          } else {
+            bufPushScalar(cur, cp);
+            continue(i + 1, cur)
+          }
+        } else cur
       };
-      let i = cellNew(0);
-      while (cellGet(i) < vecLen(cps)) {
-        let cp = vecGetOr(cps, cellGet(i), 0);
-        if (isEchoSepCp(cp)) flush() else bufPushScalar(cellGet(cur), cp);
-        cellSet(i, cellGet(i) + 1)
+      let normLast = normalizeEcho(bufToString(lastBuf));
+      if (utf8ScalarCount(normLast) >= 2 && !vecHasStr(items, normLast)) vecPush(items, normLast);
+      let matched = for (m = 0, cnt = 0) {
+        if (m < vecLen(items)) {
+          continue(m + 1, if (strContains(spoken, vecGetOr(items, m, ""))) cnt + 1 else cnt)
+        } else cnt
       };
-      flush();
-      let matched = cellNew(0);
-      let m = cellNew(0);
-      while (cellGet(m) < vecLen(items)) {
-        if (strContains(spoken, vecGetOr(items, cellGet(m), ""))) cellSet(matched, cellGet(matched) + 1);
-        cellSet(m, cellGet(m) + 1)
-      };
-      cellGet(matched) >= 2 && (strStartsWith(whole, spoken) || spokenCount * 2 >= utf8ScalarCount(whole))
+      matched >= 2 && (strStartsWith(whole, spoken) || spokenCount * 2 >= utf8ScalarCount(whole))
     }
   },
 }
@@ -719,15 +703,16 @@ pub data VoicePolishContextBudget { VpcbFull, VpcbCompact } : Eq
 def splitLinesVec(s: String): Vec String = {
   let out = vecNew();
   let n = strLen(s);
-  let start = cellNew(0);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let idx = cellGet(i);
-    let ch = strByteAt(s, idx) & 0xFF;
-    if (ch == 10 || ch == 13) { vecPush(out, strSlice(s, cellGet(start), idx)); cellSet(start, idx + 1) };
-    cellSet(i, idx + 1)
+  let lastStart = for (idx = 0, start = 0) {
+    if (idx < n) {
+      let ch = strByteAt(s, idx) & 0xFF;
+      if (ch == 10 || ch == 13) {
+        vecPush(out, strSlice(s, start, idx));
+        continue(idx + 1, idx + 1)
+      } else continue(idx + 1, start)
+    } else start
   };
-  if (cellGet(start) <= n) vecPush(out, strSlice(s, cellGet(start), n));
+  if (lastStart <= n) vecPush(out, strSlice(s, lastStart, n));
   out
 }
 
@@ -738,23 +723,21 @@ def screenExcerpt(rawOpt: Option String, skipA: String, skipB: String, limit: In
     let lines = splitLinesVec(text);
     let seen = vecNew();
     let out = vecNew();
-    let used = cellNew(0);
-    let stop = cellNew(false);
-    let i = cellNew(0);
-    while (!cellGet(stop) && cellGet(i) < vecLen(lines)) {
-      let tr = strTrim(vecGetOr(lines, cellGet(i), ""));
-      let trCount = utf8ScalarCount(tr);
-      if (trCount >= 2 && !vecHasStr(seen, tr)) {
-        vecPush(seen, tr);
-        let skip = tr == skipA || tr == skipB || (trCount >= 8 && (strContains(skipA, tr) || strContains(skipB, tr)));
-        if (!skip) {
-          let piece = if (trCount > 200) vctHead(tr, 200) else tr;
-          let pCount = utf8ScalarCount(piece);
-          if (cellGet(used) + pCount + 1 > limit) cellSet(stop, true)
-          else { vecPush(out, piece); cellSet(used, cellGet(used) + pCount + 1) }
-        }
-      };
-      cellSet(i, cellGet(i) + 1)
+    let _ = for (i = 0, used = 0) {
+      if (i < vecLen(lines)) {
+        let tr = strTrim(vecGetOr(lines, i, ""));
+        let trCount = utf8ScalarCount(tr);
+        if (trCount >= 2 && !vecHasStr(seen, tr)) {
+          vecPush(seen, tr);
+          let skip = tr == skipA || tr == skipB || (trCount >= 8 && (strContains(skipA, tr) || strContains(skipB, tr)));
+          if (!skip) {
+            let piece = if (trCount > 200) vctHead(tr, 200) else tr;
+            let pCount = utf8ScalarCount(piece);
+            if (used + pCount + 1 > limit) used
+            else { vecPush(out, piece); continue(i + 1, used + pCount + 1) }
+          } else continue(i + 1, used)
+        } else continue(i + 1, used)
+      } else used
     };
     vpJoinStrings(out, "\n")
   }
@@ -828,8 +811,12 @@ pub def vpbPolishPrompts(rawTranscript: String, toneMode: VoiceToneMode, context
   let style = vascStyleInstruction(toneMode, safe.vctxBundleIdentifier);
   let dedup = vpbDeduplicatedVocabulary(safe.vctxPersonalVocabulary, if (budget == VpcbFull) 50 else 30);
   let vocab = vecNew();
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(dedup)) { vecPush(vocab, vctNeutralized(vecGetOr(dedup, cellGet(i), ""))); cellSet(i, cellGet(i) + 1) };
+  for (i = 0) {
+    if (i < vecLen(dedup)) {
+      vecPush(vocab, vctNeutralized(vecGetOr(dedup, i, "")));
+      continue(i + 1)
+    } else ()
+  };
   let vocabBlock = if (vecLen(vocab) == 0) "" else "\n- 个人常用词表（遇到谐音或近似词时优先拼写为以下词条）：" + vpJoinStrings(vocab, "、");
   let selected = strTrim(vctNeutralized(match safe.vctxSelectedText { Some(s) -> s, None -> "" }));
   let safeTranscript = vctNeutralized(rawTranscript);
@@ -906,13 +893,12 @@ def isCreditSpokenIgnoreCp(cp: Int): Bool =
 
 def vhfSpokenCharCount(line: String): Int = {
   let cps = utf8ToScalars(line);
-  let cnt = cellNew(0);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(cps)) {
-    if (!isCreditSpokenIgnoreCp(vecGetOr(cps, cellGet(i), 0))) cellSet(cnt, cellGet(cnt) + 1);
-    cellSet(i, cellGet(i) + 1)
-  };
-  cellGet(cnt)
+  for (i = 0, cnt = 0) {
+    if (i < vecLen(cps)) {
+      let nextCnt = if (!isCreditSpokenIgnoreCp(vecGetOr(cps, i, 0))) cnt + 1 else cnt;
+      continue(i + 1, nextCnt)
+    } else cnt
+  }
 }
 
 pub def vhfIsCreditLine(rawLine: String): Bool = {
@@ -947,21 +933,21 @@ pub def vhfShouldDrop(line: String, voicedSeconds: Float): Bool =
 
 pub def vhfFiltered(text: String, voicedSeconds: Float): String = {
   let lines = splitLinesVec(text);
-  let ordChars = cellNew(0);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(lines)) {
-    let ln = vecGetOr(lines, cellGet(i), "");
-    if (!vhfIsCreditLine(ln)) cellSet(ordChars, cellGet(ordChars) + vhfSpokenCharCount(ln));
-    cellSet(i, cellGet(i) + 1)
+  let ordChars = for (i = 0, cnt = 0) {
+    if (i < vecLen(lines)) {
+      let ln = vecGetOr(lines, i, "");
+      continue(i + 1, if (!vhfIsCreditLine(ln)) cnt + vhfSpokenCharCount(ln) else cnt)
+    } else cnt
   };
-  let rem = voicedSeconds - intToFloat(cellGet(ordChars)) * 0.18;
+  let rem = voicedSeconds - intToFloat(ordChars) * 0.18;
   let budget = if (rem > 0.0) rem else 0.0;
   let kept = vecNew();
-  let j = cellNew(0);
-  while (cellGet(j) < vecLen(lines)) {
-    let ln = vecGetOr(lines, cellGet(j), "");
-    if (!vhfShouldDrop(ln, budget)) vecPush(kept, ln);
-    cellSet(j, cellGet(j) + 1)
+  for (j = 0) {
+    if (j < vecLen(lines)) {
+      let ln = vecGetOr(lines, j, "");
+      if (!vhfShouldDrop(ln, budget)) vecPush(kept, ln);
+      continue(j + 1)
+    } else ()
   };
   vpJoinStrings(kept, "\n")
 }
@@ -969,19 +955,16 @@ pub def vhfFiltered(text: String, voicedSeconds: Float): String = {
 pub def vwspNormalizedTranscript(raw: String): String = {
   let lines = splitLinesVec(raw);
   let b = bufNew();
-  let lastAsciiWordEnd = cellNew(false);
-  let hasAny = cellNew(false);
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(lines)) {
-    let ln = strTrim(vecGetOr(lines, cellGet(i), ""));
-    if (strLen(ln) > 0) {
-      if (cellGet(hasAny) && cellGet(lastAsciiWordEnd) && isLatinAlnum(strByteAt(ln, 0) & 0xFF)) bufPushByte(b, 32);
-      bufPushStr(b, ln);
-      cellSet(hasAny, true);
-      let lastB = strByteAt(ln, strLen(ln) - 1) & 0xFF;
-      cellSet(lastAsciiWordEnd, lastB >= 33 && lastB <= 126)
-    };
-    cellSet(i, cellGet(i) + 1)
+  let _ = for (i = 0, lastAsciiWordEnd = false, hasAny = false) {
+    if (i < vecLen(lines)) {
+      let ln = strTrim(vecGetOr(lines, i, ""));
+      if (strLen(ln) > 0) {
+        if (hasAny && lastAsciiWordEnd && isLatinAlnum(strByteAt(ln, 0) & 0xFF)) bufPushByte(b, 32);
+        bufPushStr(b, ln);
+        let lastB = strByteAt(ln, strLen(ln) - 1) & 0xFF;
+        continue(i + 1, lastB >= 33 && lastB <= 126, true)
+      } else continue(i + 1, lastAsciiWordEnd, hasAny)
+    } else hasAny
   };
   bufToString(b)
 }

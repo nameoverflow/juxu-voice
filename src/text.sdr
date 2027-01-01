@@ -6,11 +6,12 @@ use std.buf.{StringBuf, bufWithCap, bufPushByte, bufPushStr, bufToString}
 pub def asciiLower(s: String): String = {
   let n = strLen(s);
   let b = bufWithCap(n);
-  let i = cellNew(0);
-  while (cellGet(i) < n) {
-    let ch = strByteAt(s, cellGet(i));
-    bufPushByte(b, if (ch >= 65 && ch <= 90) ch + 32 else ch);
-    cellSet(i, cellGet(i) + 1)
+  for (i = 0) {
+    if (i < n) {
+      let ch = strByteAt(s, i);
+      bufPushByte(b, if (ch >= 65 && ch <= 90) ch + 32 else ch);
+      continue(i + 1)
+    } else ()
   };
   bufToString(b)
 }
@@ -21,16 +22,16 @@ pub def replaceSubstrAll(haystack: String, needle: String, replacement: String):
   if (nLen == 0 || hLen < nLen) haystack
   else {
     let b = bufWithCap(hLen);
-    let i = cellNew(0);
-    while (cellGet(i) < hLen) {
-      let pos = cellGet(i);
-      if (pos + nLen <= hLen && strSlice(haystack, pos, pos + nLen) == needle) {
-        bufPushStr(b, replacement);
-        cellSet(i, pos + nLen)
-      } else {
-        bufPushByte(b, strByteAt(haystack, pos));
-        cellSet(i, pos + 1)
-      }
+    for (pos = 0) {
+      if (pos < hLen) {
+        if (pos + nLen <= hLen && strSlice(haystack, pos, pos + nLen) == needle) {
+          bufPushStr(b, replacement);
+          continue(pos + nLen)
+        } else {
+          bufPushByte(b, strByteAt(haystack, pos));
+          continue(pos + 1)
+        }
+      } else ()
     };
     bufToString(b)
   }
@@ -78,25 +79,24 @@ pub def bufPushScalar(buf: StringBuf, cp: Int): Void =
 pub def utf8ToScalars(s: String): Vec Int = {
   let n = strLen(s);
   let out: Vec Int = vecWithCap(n);
-  let off = cellNew(0);
-  while (cellGet(off) < n) {
-    let (cp, nextOff) = utf8DecodeAt(s, cellGet(off));
-    vecPush(out, cp);
-    cellSet(off, nextOff)
+  for (off = 0) {
+    if (off < n) {
+      let (cp, nextOff) = utf8DecodeAt(s, off);
+      vecPush(out, cp);
+      continue(nextOff)
+    } else ()
   };
   out
 }
 
 pub def utf8ScalarCount(s: String): Int = {
   let n = strLen(s);
-  let cnt = cellNew(0);
-  let off = cellNew(0);
-  while (cellGet(off) < n) {
-    let (_, nextOff) = utf8DecodeAt(s, cellGet(off));
-    cellSet(cnt, cellGet(cnt) + 1);
-    cellSet(off, nextOff)
-  };
-  cellGet(cnt)
+  for (off = 0, cnt = 0) {
+    if (off < n) {
+      let (_, nextOff) = utf8DecodeAt(s, off);
+      continue(nextOff, cnt + 1)
+    } else cnt
+  }
 }
 
 pub def scalarsToUtf8(scalars: Vec Int, start: Int, end: Int): String = {
@@ -104,10 +104,11 @@ pub def scalarsToUtf8(scalars: Vec Int, start: Int, end: Int): String = {
   let lo = if (start < 0) 0 else if (start > n) n else start;
   let hi = if (end < lo) lo else if (end > n) n else end;
   let b = bufWithCap((hi - lo) * 3);
-  let i = cellNew(lo);
-  while (cellGet(i) < hi) {
-    bufPushScalar(b, vecGetOr(scalars, cellGet(i), 0));
-    cellSet(i, cellGet(i) + 1)
+  for (i = lo) {
+    if (i < hi) {
+      bufPushScalar(b, vecGetOr(scalars, i, 0));
+      continue(i + 1)
+    } else ()
   };
   bufToString(b)
 }

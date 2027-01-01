@@ -243,20 +243,21 @@ pub def vpEffectiveCloudLLMKeyAccount(p: VoicePreferences): VoiceKeychainAccount
 pub def vpParsedCustomVocabulary(p: VoicePreferences): Vec String = {
   let cps = utf8ToScalars(p.vpCustomVocabulary);
   let out = vecNew();
-  let cur = cellNew(bufNew());
-  let flush = () -> {
-    let s = strTrim(bufToString(cellGet(cur)));
-    if (strLen(s) > 0) vecPush(out, s);
-    cellSet(cur, bufNew())
+  let lastBuf = for (i = 0, cur = bufNew()) {
+    if (i < vecLen(cps)) {
+      let cp = vecGetOr(cps, i, 0);
+      if (cp == 44 || cp == 0xFF0C || cp == 10 || cp == 13 || cp == 59 || cp == 0xFF1B) {
+        let s = strTrim(bufToString(cur));
+        if (strLen(s) > 0) vecPush(out, s);
+        continue(i + 1, bufNew())
+      } else {
+        bufPushScalar(cur, cp);
+        continue(i + 1, cur)
+      }
+    } else cur
   };
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(cps)) {
-    let cp = vecGetOr(cps, cellGet(i), 0);
-    if (cp == 44 || cp == 0xFF0C || cp == 10 || cp == 13 || cp == 59 || cp == 0xFF1B) flush()
-    else bufPushScalar(cellGet(cur), cp);
-    cellSet(i, cellGet(i) + 1)
-  };
-  flush();
+  let s = strTrim(bufToString(lastBuf));
+  if (strLen(s) > 0) vecPush(out, s);
   out
 }
 

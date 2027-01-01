@@ -30,17 +30,18 @@ pub data VoiceSessionTimeline { vstTimes: Vec (Option Float), vstPasses: Cell In
 
 pub def vstNew(): VoiceSessionTimeline = {
   let arr = vecNew();
-  let i = cellNew(0);
-  while (cellGet(i) < 12) { vecPush(arr, None); cellSet(i, cellGet(i) + 1) };
+  for (i = 0) {
+    if (i < 12) { vecPush(arr, None); continue(i + 1) } else ()
+  };
   VoiceSessionTimeline { vstTimes: arr, vstPasses: cellNew(0), vstLevelSummary: cellNew("") }
 }
 
 pub def vstBeginAt(t: VoiceSessionTimeline, now: Float): Void = {
-  let i = cellNew(0);
-  while (cellGet(i) < 12) {
-    let idx = cellGet(i);
-    vecSet(t.vstTimes, idx, if (idx == 0) Some(now) else None);
-    cellSet(i, idx + 1)
+  for (idx = 0) {
+    if (idx < 12) {
+      vecSet(t.vstTimes, idx, if (idx == 0) Some(now) else None);
+      continue(idx + 1)
+    } else ()
   };
   cellSet(t.vstPasses, 0);
   cellSet(t.vstLevelSummary, "")
@@ -58,20 +59,22 @@ pub def vstSummary(t: VoiceSessionTimeline): String = match vecGetOr(t.vstTimes,
   None -> "",
   Some(start) -> {
     let b = bufNew();
-    let first = cellNew(true);
-    let pushPart = (s) -> { if (!cellGet(first)) bufPushByte(b, 32); cellSet(first, false); bufPushStr(b, s) };
-    let i = cellNew(0);
-    while (cellGet(i) < 12) {
-      let idx = cellGet(i);
-      match vecGetOr(t.vstTimes, idx, None) {
-        Some(ts) -> pushPart(vtmMarkName(idx) + "=" + intToStr(floatToInt((ts - start) * 1000.0))),
-        None -> (),
-      };
-      cellSet(i, idx + 1)
+    let hadPart = for (idx = 0, first = true) {
+      if (idx < 12) {
+        match vecGetOr(t.vstTimes, idx, None) {
+          Some(ts) -> {
+            if (!first) bufPushByte(b, 32);
+            bufPushStr(b, vtmMarkName(idx) + "=" + intToStr(floatToInt((ts - start) * 1000.0)));
+            continue(idx + 1, false)
+          },
+          None -> continue(idx + 1, first),
+        }
+      } else first
     };
-    pushPart("passes=" + intToStr(cellGet(t.vstPasses)));
+    if (!hadPart) bufPushByte(b, 32);
+    bufPushStr(b, "passes=" + intToStr(cellGet(t.vstPasses)));
     let lvl = cellGet(t.vstLevelSummary);
-    if (strLen(lvl) > 0) pushPart(lvl);
+    if (strLen(lvl) > 0) { bufPushByte(b, 32); bufPushStr(b, lvl) };
     bufToString(b)
   },
 }
@@ -100,34 +103,33 @@ def isSpaceCp(cp: Int): Bool = cp == 32 || cp == 9 || cp == 10 || cp == 13 || cp
 
 def sliceIntVec(arr: Vec Int, fromIdx: Int, toIdx: Int): Vec Int = {
   let out = vecNew();
-  let i = cellNew(if (fromIdx < 0) 0 else fromIdx);
+  let lo = if (fromIdx < 0) 0 else fromIdx;
   let end = if (toIdx > vecLen(arr)) vecLen(arr) else toIdx;
-  while (cellGet(i) < end) { vecPush(out, vecGetOr(arr, cellGet(i), 0)); cellSet(i, cellGet(i) + 1) };
+  for (i = lo) {
+    if (i < end) { vecPush(out, vecGetOr(arr, i, 0)); continue(i + 1) } else ()
+  };
   out
 }
 
 def extractCore(cps: Vec Int): (Vec Int, Vec Int) = {
   let chars = vecNew();
   let indices = vecNew();
-  let i = cellNew(0);
-  while (cellGet(i) < vecLen(cps)) {
-    let idx = cellGet(i);
-    let cp = vecGetOr(cps, idx, 0);
-    if (isCoreCp(cp)) { vecPush(chars, if (cp >= 65 && cp <= 90) cp + 32 else cp); vecPush(indices, idx) };
-    cellSet(i, idx + 1)
+  for (idx = 0) {
+    if (idx < vecLen(cps)) {
+      let cp = vecGetOr(cps, idx, 0);
+      if (isCoreCp(cp)) { vecPush(chars, if (cp >= 65 && cp <= 90) cp + 32 else cp); vecPush(indices, idx) };
+      continue(idx + 1)
+    } else ()
   };
   (chars, indices)
 }
 
-def subRangeEq(a: Vec Int, aStart: Int, b: Vec Int, bStart: Int, len: Int): Bool = {
-  let ok = cellNew(true);
-  let k = cellNew(0);
-  while (cellGet(ok) && cellGet(k) < len) {
-    if (vecGetOr(a, aStart + cellGet(k), -1) != vecGetOr(b, bStart + cellGet(k), -2)) cellSet(ok, false);
-    cellSet(k, cellGet(k) + 1)
-  };
-  cellGet(ok)
-}
+def subRangeEq(a: Vec Int, aStart: Int, b: Vec Int, bStart: Int, len: Int): Bool =
+  for (k = 0) {
+    if (k < len) {
+      if (vecGetOr(a, aStart + k, -1) != vecGetOr(b, bStart + k, -2)) false else continue(k + 1)
+    } else true
+  }
 
 def vpsContinuation(locked: Vec Int, current: Vec Int): Option (Vec Int) =
   if (vecLen(locked) == 0) Some(current)
@@ -138,84 +140,76 @@ def vpsContinuation(locked: Vec Int, current: Vec Int): Option (Vec Int) =
     else {
       let needed = if (4 < vecLen(lockedCore)) 4 else vecLen(lockedCore);
       let maxSlack = if (2 < vecLen(lockedCore) - needed) 2 else vecLen(lockedCore) - needed;
-      let found: Cell (Option (Vec Int)) = cellNew(None);
-      let isNone = () -> match cellGet(found) { None -> true, Some(_) -> false };
-      let slack = cellNew(0);
-      while (cellGet(slack) <= maxSlack && isNone()) {
-        let end = vecLen(lockedCore) - cellGet(slack);
-        let m1 = if (48 < end) 48 else end;
-        let longest = if (m1 < vecLen(currentCore)) m1 else vecLen(currentCore);
-        if (longest >= needed) {
-          let length = cellNew(longest);
-          while (cellGet(length) >= needed && isNone()) {
-            let l = cellGet(length);
-            let start = cellNew(vecLen(currentCore) - l);
-            while (cellGet(start) >= 0 && isNone()) {
-              let st = cellGet(start);
-              if (subRangeEq(currentCore, st, lockedCore, end - l, l)) {
-                let ns = cellNew(vecGetOr(indices, st + l - 1, 0) + 1);
-                if (!isCoreCp(vecGetOr(locked, vecLen(locked) - 1, 0))) {
-                  while (cellGet(ns) < vecLen(current) && !isCoreCp(vecGetOr(current, cellGet(ns), 0))) {
-                    cellSet(ns, cellGet(ns) + 1)
-                  }
+      for (slack = 0) {
+        if (slack <= maxSlack) {
+          let end = vecLen(lockedCore) - slack;
+          let m1 = if (48 < end) 48 else end;
+          let longest = if (m1 < vecLen(currentCore)) m1 else vecLen(currentCore);
+          let hit: Option (Vec Int) = if (longest >= needed) {
+            for (l = longest) {
+              if (l >= needed) {
+                let stHit: Option (Vec Int) = for (st = vecLen(currentCore) - l) {
+                  if (st >= 0) {
+                    if (subRangeEq(currentCore, st, lockedCore, end - l, l)) {
+                      let ns0 = vecGetOr(indices, st + l - 1, 0) + 1;
+                      let ns = if (!isCoreCp(vecGetOr(locked, vecLen(locked) - 1, 0))) {
+                        for (p = ns0) {
+                          if (p < vecLen(current) && !isCoreCp(vecGetOr(current, p, 0))) continue(p + 1) else p
+                        }
+                      } else ns0;
+                      Some(sliceIntVec(current, ns, vecLen(current)))
+                    } else continue(st - 1)
+                  } else None
                 };
-                cellSet(found, Some(sliceIntVec(current, cellGet(ns), vecLen(current))))
-              };
-              cellSet(start, st - 1)
-            };
-            cellSet(length, l - 1)
-          }
-        };
-        cellSet(slack, cellGet(slack) + 1)
-      };
-      cellGet(found)
+                match stHit { Some(v) -> Some(v), None -> continue(l - 1) }
+              } else None
+            }
+          } else None;
+          match hit { Some(v) -> Some(v), None -> continue(slack + 1) }
+        } else None
+      }
     }
   }
 
 def vpsAgreedPrefix(previous: Vec Int, next: Vec Int): Int = {
   let (aChars, _) = extractCore(previous);
   let (bChars, bIndices) = extractCore(next);
-  let matched = cellNew(0);
-  while (cellGet(matched) < vecLen(aChars) && cellGet(matched) < vecLen(bChars)
-    && vecGetOr(aChars, cellGet(matched), -1) == vecGetOr(bChars, cellGet(matched), -2)) {
-    cellSet(matched, cellGet(matched) + 1)
+  let matched0 = for (k = 0) {
+    if (k < vecLen(aChars) && k < vecLen(bChars)
+      && vecGetOr(aChars, k, -1) == vecGetOr(bChars, k, -2)) continue(k + 1) else k
   };
-  while (cellGet(matched) > 0 && cellGet(matched) < vecLen(bChars)
-    && isAsciiLetterCp(vecGetOr(bChars, cellGet(matched) - 1, 0))
-    && isAsciiLetterCp(vecGetOr(bChars, cellGet(matched), 0))
-    && vecGetOr(bIndices, cellGet(matched), 0) == vecGetOr(bIndices, cellGet(matched) - 1, 0) + 1) {
-    cellSet(matched, cellGet(matched) - 1)
+  let m = for (k = matched0) {
+    if (k > 0 && k < vecLen(bChars)
+      && isAsciiLetterCp(vecGetOr(bChars, k - 1, 0))
+      && isAsciiLetterCp(vecGetOr(bChars, k, 0))
+      && vecGetOr(bIndices, k, 0) == vecGetOr(bIndices, k - 1, 0) + 1) continue(k - 1) else k
   };
-  let m = cellGet(matched);
   if (m == 0) 0 else vecGetOr(bIndices, m - 1, 0) + 1
 }
 
 def vpsLockablePrefix(next: Vec Int, agreed: Int): Int =
   if (agreed <= 0) 0
   else {
-    let punctIdx = cellNew(-1);
-    let i = cellNew(agreed - 1);
-    while (cellGet(i) >= 0 && cellGet(punctIdx) < 0) {
-      if (isClauseEnderCp(vecGetOr(next, cellGet(i), 0))) cellSet(punctIdx, cellGet(i));
-      cellSet(i, cellGet(i) - 1)
+    let punctIdx = for (i = agreed - 1) {
+      if (i >= 0) {
+        if (isClauseEnderCp(vecGetOr(next, i, 0))) i else continue(i - 1)
+      } else -1
     };
-    if (cellGet(punctIdx) >= 0) {
-      let end = cellNew(cellGet(punctIdx) + 1);
-      while (cellGet(end) < vecLen(next) && isSpaceCp(vecGetOr(next, cellGet(end), 0))) cellSet(end, cellGet(end) + 1);
-      cellGet(end)
+    if (punctIdx >= 0) {
+      for (end = punctIdx + 1) {
+        if (end < vecLen(next) && isSpaceCp(vecGetOr(next, end, 0))) continue(end + 1) else end
+      }
     } else if (vecLen(next) <= 28) 0
     else {
       let rem = vecLen(next) - 12;
       let cap = if (agreed < rem) agreed else rem;
       if (cap <= 0) 0
       else {
-        let end = cellNew(cap);
-        while (cellGet(end) > 0 && cellGet(end) < vecLen(next)
-          && isAsciiLetterCp(vecGetOr(next, cellGet(end) - 1, 0))
-          && isAsciiLetterCp(vecGetOr(next, cellGet(end), 0))) {
-          cellSet(end, cellGet(end) - 1)
-        };
-        cellGet(end)
+        for (end = cap) {
+          if (end > 0 && end < vecLen(next)
+            && isAsciiLetterCp(vecGetOr(next, end - 1, 0))
+            && isAsciiLetterCp(vecGetOr(next, end, 0))) continue(end - 1) else end
+        }
       }
     }
   }
@@ -225,26 +219,27 @@ def vpsLooksLikeAbruptNoise(previous: Vec Int, current: Vec Int): Bool =
   else {
     let (prevCore, _) = extractCore(previous);
     let (currCore, _) = extractCore(current);
-    let anyOverlap = cellNew(false);
-    let i = cellNew(0);
-    while (!cellGet(anyOverlap) && cellGet(i) < vecLen(currCore)) {
-      let c = vecGetOr(currCore, cellGet(i), -1);
-      let j = cellNew(0);
-      while (!cellGet(anyOverlap) && cellGet(j) < vecLen(prevCore)) {
-        if (vecGetOr(prevCore, cellGet(j), -2) == c) cellSet(anyOverlap, true);
-        cellSet(j, cellGet(j) + 1)
-      };
-      cellSet(i, cellGet(i) + 1)
+    let anyOverlap = for (i = 0) {
+      if (i < vecLen(currCore)) {
+        let c = vecGetOr(currCore, i, -1);
+        let hit = for (j = 0) {
+          if (j < vecLen(prevCore)) {
+            if (vecGetOr(prevCore, j, -2) == c) true else continue(j + 1)
+          } else false
+        };
+        if (hit) true else continue(i + 1)
+      } else false
     };
-    !cellGet(anyOverlap)
+    !anyOverlap
   }
 
 def vpsDisplay(s: VoicePartialStabilizer): VoicePartialDisplay = {
   let locked = cellGet(s.vpsLocked);
   let tail = cellGet(s.vpsTail);
-  let tailEnd = cellNew(vecLen(tail));
-  while (cellGet(tailEnd) > 0 && !isCoreCp(vecGetOr(tail, cellGet(tailEnd) - 1, 0))) cellSet(tailEnd, cellGet(tailEnd) - 1);
-  let shownTail = sliceIntVec(tail, 0, cellGet(tailEnd));
+  let tailEnd = for (te = vecLen(tail)) {
+    if (te > 0 && !isCoreCp(vecGetOr(tail, te - 1, 0))) continue(te - 1) else te
+  };
+  let shownTail = sliceIntVec(tail, 0, tailEnd);
   let prefix = if (cellGet(s.vpsStartsMidUtterance)) "…" else "";
   VoicePartialDisplay {
     vpdText: prefix + scalarsToUtf8(locked, 0, vecLen(locked)) + scalarsToUtf8(shownTail, 0, vecLen(shownTail)),
@@ -285,8 +280,9 @@ pub def vpsUpdate(s: VoicePartialStabilizer, text: String, windowed: Bool): Voic
         let lc = vpsLockablePrefix(next, vpsAgreedPrefix(tail, next));
         if (lc > 0) {
           let newLocked = sliceIntVec(locked, 0, vecLen(locked));
-          let k = cellNew(0);
-          while (cellGet(k) < lc) { vecPush(newLocked, vecGetOr(next, cellGet(k), 0)); cellSet(k, cellGet(k) + 1) };
+          for (k = 0) {
+            if (k < lc) { vecPush(newLocked, vecGetOr(next, k, 0)); continue(k + 1) } else ()
+          };
           cellSet(s.vpsLocked, newLocked);
           cellSet(s.vpsTail, sliceIntVec(next, lc, vecLen(next)))
         } else cellSet(s.vpsTail, next);
