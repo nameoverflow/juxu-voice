@@ -810,14 +810,14 @@ pub def vascStyleInstruction(toneMode: VoiceToneMode, bundleIdOpt: Option String
       if (strContains(b, "wechat") || strContains(b, "xinwechat") || strContains(b, "slack")
         || strContains(b, "telegram") || strContains(b, "discord") || strContains(b, "mobilesms")
         || strContains(b, "lark") || strContains(b, "feishu") || strContains(b, "dingtalk"))
-      "当前在即时聊天应用中，语气保持自然口语化、简短直接，不要过度书面化。"
+        "当前在即时聊天应用中，语气保持自然口语化、简短直接，不要过度书面化。"
       else if (strContains(b, "vscode") || strContains(b, "xcode") || strContains(b, "jetbrains")
         || strContains(b, "cursor") || strContains(b, "terminal") || strContains(b, "iterm")
         || strContains(b, "ghostty") || strContains(b, "warp"))
-      "当前在开发工具或终端中，准确保留英文技术术语、标识符、命令和代码格式，不要把英文专有名词强行翻译。"
+        "当前在开发工具或终端中，准确保留英文技术术语、标识符、命令和代码格式，不要把英文专有名词强行翻译。"
       else if (strContains(b, "mail") || strContains(b, "outlook") || strContains(b, "notion")
         || strContains(b, "obsidian") || strContains(b, "pages") || strContains(b, "word") || strContains(b, "notes"))
-      "当前在文档或邮件应用中，语气清晰书面，若口述包含多个要点或步骤自动整理成段落或列表。"
+        "当前在文档或邮件应用中，语气清晰书面，若口述包含多个要点或步骤自动整理成段落或列表。"
       else "语气自然清晰，忠实保留原意并做好标点与分段。"
     },
   },
